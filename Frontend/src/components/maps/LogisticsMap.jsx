@@ -1,7 +1,18 @@
-import React, { useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import React, { useMemo, useEffect } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { formatWeight, formatShelfLife } from '../../utils/formatters';
+
+function MapAutoResize({ center, zoom }) {
+  const map = useMap();
+  useEffect(() => {
+    map.invalidateSize();
+    if (center) {
+      map.setView(center, zoom);
+    }
+  }, [map, center, zoom]);
+  return null;
+}
 
 // Custom SVG DivIcon helper
 function createCustomIcon(color, text = '', size = 28) {
@@ -60,12 +71,14 @@ export function LogisticsMap({
         center={mapCenter}
         zoom={zoom}
         scrollWheelZoom={true}
+        style={{ height: '100%', width: '100%' }}
         className="w-full h-full dark-tiles"
       >
-        {/* Dark Matter / OpenStreetMap CartoDB Tiles */}
+        <MapAutoResize center={mapCenter} zoom={zoom} />
+        {/* OpenStreetMap Tiles (styled dark via .dark-tiles CSS filter) */}
         <TileLayer
-          attribution='&copy; <a href="https://carto.com/">CARTO</a>'
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
         {/* Render Road Network Edges */}

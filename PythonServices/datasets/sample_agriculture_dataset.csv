@@ -1,0 +1,13 @@
+farm_id,crop_type,quantity,harvest_date,shelf_life_days,temperature,humidity,storage_condition,transport_duration_hours,historical_demand,location
+F001,Tomato,1200,2026-12-20,7,26.5,72,AMBIENT,4.5,1450,Nashik
+F002,Spinach,450,2026-12-26,3,8.0,85,REFRIGERATED,2.0,600,Pune
+F003,Potato,3200,2026-12-10,30,18.0,60,AMBIENT,6.0,3500,Indore
+F004,Mango,1800,2026-12-22,10,24.0,78,AMBIENT,5.5,2100,Ratnagiri
+F005,Lettuce,380,2026-12-27,4,6.5,88,COLD_STORAGE,3.0,520,Bengaluru
+F006,Onion,4100,2026-12-05,45,21.0,55,AMBIENT,8.0,4300,Nashik
+F007,Strawberry,260,2026-12-28,2,4.5,90,COLD_STORAGE,1.5,410,Mahabaleshwar
+F008,Tomato,950,2026-12-24,7,29.0,80,AMBIENT,7.5,1500,Pune
+F009,Banana,2200,2026-12-21,9,25.5,76,AMBIENT,4.0,2600,Jalgaon
+F010,Spinach,510,2026-12-25,3,19.0,82,AMBIENT,5.0,620,Bengaluru
+F011,Apple,2900,2026-12-12,35,3.5,85,COLD_STORAGE,9.0,3100,Shimla
+F012,Carrot,1600,2026-12-18,21,10.0,80,REFRIGERATED,3.5,1750,Ooty

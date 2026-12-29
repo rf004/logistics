@@ -17,6 +17,9 @@ const errorHandler = (err, req, res, next) => {
   } else if (err.name === 'CastError') {
     statusCode = 400;
     message = `Invalid ${err.path}`;
+  } else if (err.name === 'MulterError') {
+    statusCode = 400;
+    message = err.message || 'File upload error';
   }
 
   res.status(statusCode).json({

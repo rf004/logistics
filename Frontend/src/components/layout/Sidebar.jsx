@@ -12,6 +12,7 @@ import {
   BarChart3,
   Settings,
   Sparkles,
+  Database,
   Activity,
   ChevronRight,
 } from 'lucide-react';
@@ -26,6 +27,8 @@ const NAV_ITEMS = [
   { path: '/routes', label: 'Route Optimizer', icon: Route, highlight: true },
   { path: '/transport-plans', label: 'Transport Plans', icon: ClipboardList },
   { path: '/analytics', label: 'Analytics', icon: BarChart3 },
+  { path: '/data-management', label: 'Data & ETL', icon: Database },
+  { path: '/ai-assistant', label: 'AI Assistant', icon: Sparkles, highlight: true },
   { path: '/settings', label: 'Settings', icon: Settings },
 ];
 

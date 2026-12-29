@@ -1,0 +1,23 @@
+# Environment & Secrets
+.env
+*.env
+!.env.example
+**/.env
+!**/.env.example
+
+# Dependencies
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build & Test Caches
+dist/
+.pytest_cache/
+.vscode/
+
+# Runtime Generated Data & Artifacts
+PythonServices/datasets/raw/
+PythonServices/datasets/processed/
+PythonServices/artifacts/

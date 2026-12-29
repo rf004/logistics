@@ -15,6 +15,8 @@ import RoutesPage from './pages/Routes';
 import TransportPlans from './pages/TransportPlans';
 import TransportPlanDetails from './pages/TransportPlanDetails';
 import Analytics from './pages/Analytics';
+import DataManagement from './pages/DataManagement';
+import AIAssistant from './pages/AIAssistant';
 import Settings from './pages/Settings';
 import NotFound from './pages/NotFound';
 
@@ -39,6 +41,8 @@ export function App() {
             <Route path="/transport-plans" element={<TransportPlans />} />
             <Route path="/transport-plans/:id" element={<TransportPlanDetails />} />
             <Route path="/analytics" element={<Analytics />} />
+            <Route path="/data-management" element={<DataManagement />} />
+            <Route path="/ai-assistant" element={<AIAssistant />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
 

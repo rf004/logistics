@@ -13,6 +13,9 @@ const roadRoutes = require('./routes/road.routes');
 const urgencyRoutes = require('./routes/urgency.routes');
 const processEngineRoutes = require('./routes/processEngine.routes');
 const transportPlanRoutes = require('./routes/transportPlan.routes');
+const etlRoutes = require('./routes/etl.routes');
+const mlRoutes = require('./routes/ml.routes');
+const aiRoutes = require('./routes/ai.routes');
 const { notFound, errorHandler } = require('./middlewares/error.middleware');
 
 const app = express();
@@ -32,6 +35,9 @@ app.use('/api/roads', roadRoutes);
 app.use('/api/urgency', urgencyRoutes);
 app.use('/api/process', processEngineRoutes);
 app.use('/api/transport-plans', transportPlanRoutes);
+app.use('/api/etl', etlRoutes);
+app.use('/api/ml', mlRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Error Handling Middlewares
 app.use(notFound);

@@ -2,6 +2,8 @@ import React, { useEffect, useState, useMemo } from 'react';
 import {
   BarChart,
   Bar,
+  LineChart,
+  Line,
   PieChart,
   Pie,
   Cell,
@@ -21,10 +23,13 @@ import {
   Truck,
   Sprout,
   Package,
+  Cpu,
+  AlertTriangle,
 } from 'lucide-react';
 import PageHeader from '../components/layout/PageHeader';
 import Card, { CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/Card';
 import Button from '../components/ui/Button';
+import Badge from '../components/ui/Badge';
 import Skeleton, { CardSkeleton } from '../components/ui/Skeleton';
 
 import farmService from '../services/farmService';
@@ -32,6 +37,7 @@ import truckService from '../services/truckService';
 import warehouseService from '../services/warehouseService';
 import urgencyService from '../services/urgencyService';
 import transportPlanService from '../services/transportPlanService';
+import mlService from '../services/mlService';
 import { useToast } from '../context/ToastContext';
 import { formatWeight, formatDistance } from '../utils/formatters';
 
@@ -74,6 +80,15 @@ export function Analytics() {
   const [warehouses, setWarehouses] = useState([]);
   const [urgencyList, setUrgencyList] = useState([]);
   const [transportPlans, setTransportPlans] = useState([]);
+  const [mlModels, setMlModels] = useState(null);
+  const [mlHistory, setMlHistory] = useState({ spoilagePredictions: [], demandForecasts: [] });
+  const [farmSpoilage, setFarmSpoilage] = useState([]);
+  const [mlUnavailable, setMlUnavailable] = useState(false);
+  const [forecastCrop, setForecastCrop] = useState('Tomato');
+  const [forecastLocation, setForecastLocation] = useState('Nashik');
+  const [forecastMonth, setForecastMonth] = useState(12);
+  const [forecastResult, setForecastResult] = useState(null);
+  const [forecasting, setForecasting] = useState(false);
 
   const fetchData = async () => {
     try {
@@ -91,10 +106,42 @@ export function Analytics() {
       setWarehouses(wData);
       setUrgencyList(uData);
       setTransportPlans(pData);
+
+      // Fetch ML insights gracefully without breaking existing analytics if Python service is offline
+      try {
+        const [modelsData, histData, spoilageData] = await Promise.all([
+          mlService.getModelsSummary(),
+          mlService.getHistory(15),
+          mlService.predictActiveFarmsSpoilage().catch(() => []),
+        ]);
+        setMlModels(modelsData);
+        setMlHistory(histData || { spoilagePredictions: [], demandForecasts: [] });
+        setFarmSpoilage(spoilageData || []);
+        setMlUnavailable(false);
+      } catch {
+        setMlUnavailable(true);
+      }
     } catch (err) {
       error(err.message || 'Failed to load analytics data');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForecastSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      setForecasting(true);
+      const res = await mlService.predictDemand({
+        crop_type: forecastCrop,
+        location: forecastLocation,
+        month: Number(forecastMonth),
+      });
+      setForecastResult(res);
+    } catch (err) {
+      error(err.message || 'Demand forecast failed');
+    } finally {
+      setForecasting(false);
     }
   };
 
@@ -338,6 +385,170 @@ export function Analytics() {
             </ResponsiveContainer>
           </div>
         </Card>
+      </div>
+
+      {/* Machine Learning & Predictive Analytics Section */}
+      <div className="pt-4 border-t border-zinc-900 space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <Cpu className="w-5 h-5 text-emerald-400" />
+              Machine Learning & Predictive Insights
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Spoilage risk classification, chronological demand forecasting, and model evaluation metrics
+            </p>
+          </div>
+          {mlUnavailable && (
+            <Badge variant="warning">Python ML Service Offline</Badge>
+          )}
+        </div>
+
+        {!mlUnavailable && mlModels && (
+          <>
+            {/* Model Evaluation Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-zinc-500 uppercase">Spoilage Classifier</span>
+                  <Badge variant="success">{mlModels.spoilageClassifier?.selectedAlgorithm}</Badge>
+                </div>
+                <p className="text-xl font-bold text-white">
+                  Accuracy: {((mlModels.spoilageClassifier?.metrics?.accuracy || 0) * 100).toFixed(1)}%
+                </p>
+                <p className="text-xs text-zinc-400 font-mono">
+                  Weighted F1: {mlModels.spoilageClassifier?.metrics?.f1Weighted} • Test n={mlModels.spoilageClassifier?.testSamples}
+                </p>
+              </Card>
+
+              <Card className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-zinc-500 uppercase">Demand Forecaster</span>
+                  <Badge variant="info">{mlModels.demandForecaster?.selectedAlgorithm}</Badge>
+                </div>
+                <p className="text-xl font-bold text-white">
+                  RMSE: {mlModels.demandForecaster?.metrics?.rmse} kg
+                </p>
+                <p className="text-xs text-zinc-400 font-mono">
+                  MAE: {mlModels.demandForecaster?.metrics?.mae} • R²: {mlModels.demandForecaster?.metrics?.r2} (Chronological 80/20)
+                </p>
+              </Card>
+
+              <Card className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-zinc-500 uppercase">Shipment Clustering</span>
+                  <Badge variant="neutral">K-Means (k={mlModels.clusteringExperiment?.nClusters})</Badge>
+                </div>
+                <p className="text-xl font-bold text-white">
+                  Silhouette: {mlModels.clusteringExperiment?.silhouetteScore}
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Fallback segmentation (historical delivery delay labels unavailable)
+                </p>
+              </Card>
+            </div>
+
+            {/* ML Charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Demand Forecast Actual vs Predicted */}
+              <Card className="p-5">
+                <CardHeader className="p-0 pb-4 border-b-0">
+                  <CardTitle>
+                    <TrendingUp className="w-4 h-4 text-emerald-400" />
+                    Demand Forecast: Actual vs Predicted (Chronological Test Set)
+                  </CardTitle>
+                  <CardDescription>
+                    Evaluated strictly on held-out future dates without data leakage
+                  </CardDescription>
+                </CardHeader>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={mlModels.demandForecaster?.actualVsPredicted || []}
+                      margin={{ top: 10, right: 10, left: -10, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#18181b" />
+                      <XAxis dataKey="date" stroke="#71717a" fontSize={11} />
+                      <YAxis stroke="#71717a" fontSize={11} />
+                      <Tooltip content={<CustomDarkTooltip />} />
+                      <Legend />
+                      <Line type="monotone" dataKey="actualDemand" name="Actual (kg)" stroke="#3b82f6" strokeWidth={2} />
+                      <Line type="monotone" dataKey="predictedDemand" name="Predicted (kg)" stroke="#22c55e" strokeWidth={2} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+
+              {/* Spoilage Risk Distribution + Interactive Forecast */}
+              <Card className="p-5 space-y-4">
+                <CardHeader className="p-0 border-b-0">
+                  <CardTitle>
+                    <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    Active Farms ML Spoilage Risk & Demand Predictor
+                  </CardTitle>
+                  <CardDescription>
+                    ML spoilage risk supplements (never overrides) the Node.js Priority Queue
+                  </CardDescription>
+                </CardHeader>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  {['HIGH', 'MEDIUM', 'LOW'].map((lvl) => {
+                    const count = farmSpoilage.filter((f) => f.risk_level === lvl).length;
+                    return (
+                      <div key={lvl} className="p-3 rounded-lg bg-zinc-950 border border-zinc-800">
+                        <p className="text-[10px] font-mono text-zinc-500">{lvl} RISK</p>
+                        <p className="text-lg font-bold text-white">{count}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form onSubmit={handleForecastSubmit} className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-zinc-900">
+                  <input
+                    type="text"
+                    value={forecastCrop}
+                    onChange={(e) => setForecastCrop(e.target.value)}
+                    placeholder="Crop"
+                    className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    value={forecastLocation}
+                    onChange={(e) => setForecastLocation(e.target.value)}
+                    placeholder="Location"
+                    className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    max="12"
+                    value={forecastMonth}
+                    onChange={(e) => setForecastMonth(e.target.value)}
+                    className="bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <Button type="submit" size="sm" variant="primary" loading={forecasting}>
+                    Forecast
+                  </Button>
+                </form>
+
+                {forecastResult && (
+                  <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs">
+                    <span className="text-zinc-200">
+                      {forecastResult.crop} ({forecastResult.forecast_period}):
+                    </span>
+                    <span className="font-mono font-bold text-emerald-400">
+                      {forecastResult.predicted_demand} {forecastResult.unit}
+                    </span>
+                  </div>
+                )}
+
+                <p className="text-[11px] text-zinc-500 font-mono">
+                  Logged ML Predictions: {(mlHistory.spoilagePredictions || []).length} spoilage • {(mlHistory.demandForecasts || []).length} forecasts
+                </p>
+              </Card>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
