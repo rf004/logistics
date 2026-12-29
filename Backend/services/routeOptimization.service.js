@@ -7,12 +7,12 @@ class RouteOptimizationService {
    */
   getNodeIdentifier(entity, defaultName) {
     if (entity) {
-      if (entity.name && typeof entity.name === 'string' && entity.name.trim()) {
-        return entity.name.trim();
-      }
       const loc = entity.location || entity.currentLocation;
       if (loc && typeof loc.latitude === 'number' && typeof loc.longitude === 'number') {
         return `${loc.latitude},${loc.longitude}`;
+      }
+      if (entity.name && typeof entity.name === 'string' && entity.name.trim()) {
+        return entity.name.trim();
       }
     }
     if (defaultName && typeof defaultName === 'string' && defaultName.trim()) {

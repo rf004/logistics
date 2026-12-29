@@ -6,11 +6,11 @@ class RoadFeasibilityService {
    * E.g., "12.9716,77.5946" or uses explicit source/destination name/id if present
    */
   getNodeIdentifier(location, defaultName) {
-    if (defaultName && typeof defaultName === 'string' && defaultName.trim()) {
-      return defaultName.trim();
-    }
     if (location && typeof location.latitude === 'number' && typeof location.longitude === 'number') {
       return `${location.latitude},${location.longitude}`;
+    }
+    if (defaultName && typeof defaultName === 'string' && defaultName.trim()) {
+      return defaultName.trim();
     }
     return null;
   }
@@ -147,7 +147,7 @@ class RoadFeasibilityService {
       const roadId = road._id ? road._id.toString() : road.roadId || road.id;
       feasibleRoadIds.push(roadId);
 
-      const sourceNode = this.getNodeIdentifier(road.startLocation, road.source || road.sourceNode || road.name);
+      const sourceNode = this.getNodeIdentifier(road.startLocation, road.source || road.sourceNode);
       const destNode = this.getNodeIdentifier(road.endLocation, road.destination || road.destinationNode);
 
       if (sourceNode && destNode) {

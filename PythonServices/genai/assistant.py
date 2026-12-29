@@ -30,8 +30,13 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
             "GEMINI_API_KEY is not configured in the Python service environment."
         )
 
-    candidate_models = list(
-        dict.fromkeys([settings.gemini_model, "gemini-2.0-flash", "gemini-1.5-flash"])
+    model_names = list(
+        dict.fromkeys(
+            [
+                (settings.gemini_model or "gemini-3.8-flash").strip(),
+                "gemini-3.5-flash-lite",
+            ]
+        )
     )
     payload = {
         "system_instruction": {"parts": [{"text": system_instruction}]},
@@ -40,7 +45,7 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
     }
 
     resp = None
-    for model_name in candidate_models:
+    for model_name in model_names:
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model_name}:generateContent"
@@ -57,8 +62,12 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
         except httpx.HTTPError as exc:
             raise LLMProviderError(f"LLM provider network error: {exc}")
 
-        if resp.status_code != 404:
+        if resp.status_code not in {429, 503}:
             break
+        logger.warning(
+            "Gemini model temporarily unavailable; trying fallback",
+            extra={"extra_data": {"model": model_name, "status_code": resp.status_code}},
+        )
 
     if resp is None:
         raise LLMProviderError("No response from LLM provider.")
@@ -85,6 +94,55 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
         return text
     except Exception as exc:
         raise LLMProviderError(f"Invalid response from LLM provider: {exc}")
+
+
+def _format_grounded_fallback(context_data: Dict[str, Any]) -> str:
+    """Provide a concise readable answer from retrieved data when Gemini is unavailable."""
+    lines = [
+        "AI generation is temporarily unavailable. Here is the live logistics data retrieved:"
+    ]
+
+    for tool_name, result in context_data.items():
+        if isinstance(result, dict) and "_error" in result:
+            lines.append(f"{tool_name}: {result['_error']}")
+            continue
+
+        if not isinstance(result, list):
+            continue
+
+        if tool_name == "get_trucks":
+            available = [truck for truck in result if truck.get("available") is True]
+            lines.append(f"Trucks: {len(available)} available out of {len(result)}.")
+            for truck in available[:8]:
+                lines.append(
+                    f"- {truck.get('name', 'Unnamed truck')}: "
+                    f"{truck.get('capacity', 'unknown')} kg capacity."
+                )
+        elif tool_name in {"get_farms", "get_critical_farms"}:
+            label = "farms" if tool_name == "get_farms" else "high/critical urgency farms"
+            lines.append(f"{label.capitalize()}: {len(result)}.")
+            for farm in result[:8]:
+                name = farm.get("name") or farm.get("productName") or "Unnamed farm"
+                product = farm.get("productName")
+                quantity = farm.get("quantity")
+                level = farm.get("urgencyLevel")
+                details = [str(value) for value in (product, f"{quantity} kg" if quantity is not None else None, level) if value]
+                lines.append(f"- {name}" + (f" ({', '.join(details)})" if details else ""))
+        elif tool_name == "get_warehouse_capacity":
+            lines.append(f"Warehouses: {len(result)}.")
+            for warehouse in result[:8]:
+                lines.append(
+                    f"- {warehouse.get('name', 'Unnamed warehouse')}: "
+                    f"{warehouse.get('availableStorage', 'unknown')} kg available "
+                    f"of {warehouse.get('capacity', 'unknown')} kg."
+                )
+        elif tool_name == "get_transport_plans":
+            lines.append(f"Transport plans: {len(result)}.")
+
+        if not result:
+            lines.append(f"{tool_name}: no records found.")
+
+    return "\n".join(lines)
 
 
 async def answer_logistics_question(
@@ -125,10 +183,7 @@ async def answer_logistics_question(
     except LLMProviderError as exc:
         llm_status = "unavailable"
         llm_error = str(exc)
-        answer_text = (
-            f"AI generation is currently unavailable ({exc}). "
-            "Below is the live grounded data retrieved from the authorized logistics APIs."
-        )
+        answer_text = f"{_format_grounded_fallback(context_data)}\n\nProvider detail: {exc}"
 
     record = {
         "type": "chat",

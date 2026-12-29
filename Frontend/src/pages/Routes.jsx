@@ -22,6 +22,7 @@ import PageHeader from '../components/layout/PageHeader';
 import Card, { CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
+import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../components/ui/Table';
 import CapacityBar from '../components/ui/CapacityBar';
 import RouteMap from '../components/maps/RouteMap';
 import Skeleton from '../components/ui/Skeleton';
@@ -128,6 +129,14 @@ export function Routes() {
     return warehouses.find((w) => (w._id || w.id) === selectedWarehouseId) || null;
   }, [warehouses, selectedWarehouseId]);
 
+  const activeRoute = activeTruckAssignment?.optimizedRoute;
+  const activeTruck = useMemo(() => {
+    return trucks.find((t) => (t._id || t.id) === activeTruckAssignment?.truckId) || selectedTruck;
+  }, [trucks, activeTruckAssignment, selectedTruck]);
+  const activeWarehouse = useMemo(() => {
+    return warehouses.find((w) => (w._id || w.id) === activeRoute?.warehouseId) || selectedWarehouse;
+  }, [warehouses, activeRoute, selectedWarehouse]);
+
   // Execute backend optimization engine
   const handleOptimizeRoute = async () => {
     if (selectedFarmIds.size === 0) {
@@ -145,20 +154,19 @@ export function Routes() {
       // Find relevant truck assignment in the backend result
       const assignments = processData.truckAssignments || [];
       const matched =
-        assignments.find((a) => a.truckId === selectedTruckId && a.optimizedRoute) ||
-        assignments.find((a) => a.optimizedRoute) ||
-        assignments[0];
+        assignments.find((a) => a.truckId === selectedTruckId && a.optimizedRoute?.routeComplete) ||
+        assignments.find((a) => a.optimizedRoute?.routeComplete);
 
       setActiveTruckAssignment(matched || null);
 
-      if (matched && matched.optimizedRoute) {
+      if (matched) {
         success(
           `Optimal pickup sequence generated with ${matched.optimizedRoute.legs?.length || 0} route legs!`,
           'Route Optimization Complete'
         );
       } else {
         warning(
-          'Engine processed candidate farms. Some constraints (road/capacity) limited complete route generation.'
+          'No complete, reachable route was generated. Check truck capacity and road connectivity, then try again.'
         );
       }
     } catch (err) {
@@ -170,14 +178,14 @@ export function Routes() {
 
   // Persist generated route into MongoDB as a Transport Plan
   const handleSaveAsTransportPlan = async () => {
-    if (!activeTruckAssignment?.optimizedRoute) {
-      warning('No valid route available to save as transport plan');
+    if (!activeTruckAssignment?.optimizedRoute?.routeComplete) {
+      warning('Only complete, reachable routes can be saved as a transport plan.');
       return;
     }
 
     const routeData = activeTruckAssignment.optimizedRoute;
-    const truckObj = selectedTruck || trucks.find((t) => (t._id || t.id) === activeTruckAssignment.truckId);
-    const whObj = selectedWarehouse || warehouses[0];
+    const truckObj = activeTruck;
+    const whObj = activeWarehouse;
 
     try {
       setSavingPlan(true);
@@ -196,6 +204,7 @@ export function Routes() {
           };
         }),
         route: {
+          routeComplete: routeData.routeComplete,
           startNode: truckObj?.name || 'Depot',
           pickupSequence: routeData.pickupSequence || [],
           warehouseNode: whObj?.name || 'Warehouse',
@@ -231,7 +240,6 @@ export function Routes() {
     );
   }
 
-  const activeRoute = activeTruckAssignment?.optimizedRoute;
   const legs = activeRoute?.legs || [];
   const pickupSequence = activeRoute?.pickupSequence || [];
 
@@ -455,8 +463,8 @@ export function Routes() {
             <div className="lg:col-span-2">
               <Card className="p-3">
                 <RouteMap
-                  truck={selectedTruck}
-                  warehouse={selectedWarehouse}
+                  truck={activeTruck}
+                  warehouse={activeWarehouse}
                   farms={farms}
                   pickupSequence={pickupSequence}
                   legs={legs}
@@ -484,7 +492,7 @@ export function Routes() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <span className="text-xs font-semibold text-white block">
-                      {selectedTruck?.name || 'Depot'} (Start)
+                      {activeTruck?.name || 'Depot'} (Start)
                     </span>
                     <span className="text-[11px] text-zinc-500 font-mono">Truck Departure Station</span>
                   </div>
@@ -526,7 +534,7 @@ export function Routes() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <span className="text-xs font-semibold text-white block">
-                      {selectedWarehouse?.name || 'Warehouse'} (Destination)
+                      {activeWarehouse?.name || 'Warehouse'} (Destination)
                     </span>
                     <span className="text-[11px] text-zinc-500 font-mono">Final Unloading Hub</span>
                   </div>

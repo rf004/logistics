@@ -195,6 +195,7 @@ class ProcessEngineService {
                   };
                 }),
                 route: {
+                  routeComplete: optimizedRoute.routeComplete,
                   startNode: ts.truck.name || 'Depot',
                   pickupSequence: optimizedRoute.pickupSequence,
                   warehouseNode: warehouseDoc.name || 'Warehouse',

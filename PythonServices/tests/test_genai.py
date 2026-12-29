@@ -1,12 +1,104 @@
+import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from app.config.settings import get_settings
 from app.main import app
+import genai.assistant as assistant
 from genai.assistant import LLMProviderError
 
 client = TestClient(app)
 HEADERS = {"X-Internal-API-Key": get_settings().internal_service_api_key}
+
+
+def test_gemini_404_does_not_retry_retired_models(monkeypatch):
+    requested_urls = []
+
+    class Response:
+        status_code = 404
+
+        @staticmethod
+        def json():
+            return {"error": {"message": "model not found"}}
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, **kwargs):
+            requested_urls.append(url)
+            return Response()
+
+    monkeypatch.setattr(
+        assistant,
+        "get_settings",
+        lambda: SimpleNamespace(
+            gemini_api_key="test-key",
+            gemini_model="gemini-3.8-flash",
+            llm_timeout_seconds=1,
+        ),
+    )
+    monkeypatch.setattr(assistant.httpx, "AsyncClient", lambda **kwargs: Client())
+
+    with pytest.raises(LLMProviderError, match="HTTP 404"):
+        asyncio.run(assistant.call_gemini_llm("test prompt"))
+
+    assert requested_urls == [
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash:generateContent"
+    ]
+
+
+def test_gemini_503_retries_with_flash_lite(monkeypatch):
+    requested_urls = []
+
+    class Response:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, **kwargs):
+            requested_urls.append(url)
+            if len(requested_urls) == 1:
+                return Response(503, {"error": {"message": "busy"}})
+            return Response(
+                200,
+                {"candidates": [{"content": {"parts": [{"text": "Fallback reply"}]}}]},
+            )
+
+    monkeypatch.setattr(
+        assistant,
+        "get_settings",
+        lambda: SimpleNamespace(
+            gemini_api_key="test-key",
+            gemini_model="gemini-3.8-flash",
+            llm_timeout_seconds=1,
+        ),
+    )
+    monkeypatch.setattr(assistant.httpx, "AsyncClient", lambda **kwargs: Client())
+
+    assert asyncio.run(assistant.call_gemini_llm("test prompt")) == "Fallback reply"
+    assert requested_urls == [
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.5-flash-lite:generateContent",
+    ]
 
 
 def test_ai_chat_valid_response_with_context():
@@ -51,6 +143,32 @@ def test_ai_chat_provider_timeout_graceful():
     data = resp.json()["data"]
     assert data["llmStatus"] == "unavailable"
     assert "timed out" in data["llmError"]
+
+
+def test_ai_chat_shows_grounded_trucks_when_provider_is_unavailable():
+    with patch(
+        "genai.assistant.call_gemini_llm",
+        new=AsyncMock(side_effect=LLMProviderError("LLM provider error (HTTP 503).")),
+    ):
+        resp = client.post(
+            "/api/ai/chat",
+            headers=HEADERS,
+            json={
+                "question": "Which trucks have available capacity?",
+                "context": {
+                    "trucks": [
+                        {"name": "Demo Truck 01", "capacity": 20000, "available": True},
+                        {"name": "Demo Truck 02", "capacity": 10000, "available": False},
+                    ]
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["llmStatus"] == "unavailable"
+    assert "1 available out of 2" in data["answer"]
+    assert "Demo Truck 01" in data["answer"]
 
 
 def test_ai_tool_authorization_blocks_unlisted_tool():

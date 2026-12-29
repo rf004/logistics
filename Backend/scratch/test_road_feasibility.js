@@ -39,6 +39,7 @@ function runTests() {
     const roads = [
       {
         _id: 'R1',
+        name: 'Road A to B',
         startLocation: { latitude: 12.0, longitude: 77.0 },
         endLocation: { latitude: 12.1, longitude: 77.1 },
         distance: 10,
@@ -68,6 +69,7 @@ function runTests() {
     const nodeC = '12.2,77.2';
 
     assert.strictEqual(result.graph[nodeA].length, 1);
+    assert.strictEqual(result.graph['Road A to B'], undefined);
     assert.strictEqual(result.graph[nodeB].length, 2); // R1 back to A, R2 to C
     assert.strictEqual(result.graph[nodeC] ? result.graph[nodeC].length : 0, 0); // Directional R2 ends at C
     console.log('Test 4 Passed: Directional & Bidirectional graph construction');

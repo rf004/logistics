@@ -4,6 +4,43 @@ const assert = require('assert');
 function runTests() {
   console.log('--- Running Multi-Farm Pickup Sequence Optimization Tests ---');
 
+  // Test Case 0: Coordinate-backed entities use the same nodes as road graphs
+  {
+    const truckState = {
+      truckId: 'T0',
+      capacity: 500,
+      initialLoad: 0,
+      truck: { name: 'Depot', currentLocation: { latitude: 12, longitude: 77 } }
+    };
+    const farm = {
+      _id: 'F0',
+      name: 'Farm 0',
+      location: { latitude: 12.1, longitude: 77.1 },
+      quantity: 100
+    };
+    const warehouse = {
+      _id: 'W0',
+      name: 'Warehouse 0',
+      location: { latitude: 12.2, longitude: 77.2 }
+    };
+    const graph = {
+      '12,77': [{ to: '12.1,77.1', distance: 10, roadId: 'R1' }],
+      '12.1,77.1': [{ to: '12.2,77.2', distance: 15, roadId: 'R2' }],
+      '12.2,77.2': []
+    };
+
+    const res = routeOptimizationService.optimizePickupSequence({
+      truckState,
+      assignedFarms: [{ farm, urgency: { urgencyScore: 90 } }],
+      warehouse,
+      graph
+    });
+
+    assert.deepStrictEqual(res.pickupSequence, ['F0']);
+    assert.strictEqual(res.totalDistance, 25);
+    assert.strictEqual(res.routeComplete, true);
+  }
+
   // Test Case 1: Primary Urgency Selection
   {
     const truckState = {
