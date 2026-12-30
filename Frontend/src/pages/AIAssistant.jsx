@@ -36,6 +36,95 @@ const REPORT_TYPES = [
   { value: 'bottleneck_report', label: 'Logistics Bottleneck Report' },
 ];
 
+function formatInlineText(text) {
+  return text.split(/(\*\*.*?\*\*|`[^`]+`|\*[^*]+\*)/g).map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={index} className="font-semibold text-white">{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={index} className="rounded bg-black/30 px-1 py-0.5 font-mono text-emerald-300">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith('*') && part.endsWith('*')) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    return part;
+  });
+}
+
+function FormattedAssistantMessage({ content }) {
+  const blocks = [];
+  let paragraphLines = [];
+  let listItems = [];
+  let listType = null;
+
+  const flushParagraph = () => {
+    if (!paragraphLines.length) return;
+    blocks.push(
+      <p key={blocks.length} className="leading-6">
+        {formatInlineText(paragraphLines.join(' '))}
+      </p>
+    );
+    paragraphLines = [];
+  };
+
+  const flushList = () => {
+    if (!listItems.length) return;
+    const List = listType;
+    blocks.push(
+      <List key={blocks.length} className="list-inside space-y-1.5 pl-1">
+        {listItems.map((item, index) => (
+          <li key={index} className="leading-6">
+            {formatInlineText(item)}
+          </li>
+        ))}
+      </List>
+    );
+    listItems = [];
+    listType = null;
+  };
+
+  String(content || '').split(/\r?\n/).forEach((rawLine) => {
+    const line = rawLine.trim();
+    if (!line) {
+      flushParagraph();
+      flushList();
+      return;
+    }
+
+    const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const Heading = `h${heading[1].length + 1}`;
+      blocks.push(
+        <Heading key={blocks.length} className="pt-1 text-base font-semibold text-white">
+          {formatInlineText(heading[2])}
+        </Heading>
+      );
+      return;
+    }
+
+    const unorderedItem = /^(?:[-*•])\s+(.+)$/.exec(line);
+    const orderedItem = /^\d+[.)]\s+(.+)$/.exec(line);
+    const item = unorderedItem || orderedItem;
+    if (item) {
+      flushParagraph();
+      const nextListType = orderedItem ? 'ol' : 'ul';
+      if (listType && listType !== nextListType) flushList();
+      listType = nextListType;
+      listItems.push(item[1]);
+      return;
+    }
+
+    flushList();
+    paragraphLines.push(line);
+  });
+
+  flushParagraph();
+  flushList();
+  return <div className="space-y-2.5">{blocks}</div>;
+}
+
 export function AIAssistant() {
   const { error, success } = useToast();
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'explain' | 'reports'
@@ -201,7 +290,7 @@ export function AIAssistant() {
                   )}
 
                   <div
-                    className={`max-w-[82%] rounded-xl p-3.5 text-sm whitespace-pre-wrap ${
+                    className={`max-w-[82%] rounded-xl p-3.5 text-sm ${
                       msg.role === 'user'
                         ? 'bg-emerald-600/20 border border-emerald-500/30 text-white'
                         : msg.isError
@@ -209,7 +298,11 @@ export function AIAssistant() {
                         : 'bg-zinc-900/90 border border-zinc-800 text-zinc-200'
                     }`}
                   >
-                    <p>{msg.content}</p>
+                    {msg.role === 'assistant' ? (
+                      <FormattedAssistantMessage content={msg.content} />
+                    ) : (
+                      <p className="whitespace-pre-wrap leading-6">{msg.content}</p>
+                    )}
 
                     {msg.toolsUsed && msg.toolsUsed.length > 0 && (
                       <div className="mt-2.5 pt-2 border-t border-zinc-800 flex flex-wrap items-center gap-1.5">

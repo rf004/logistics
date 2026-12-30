@@ -101,6 +101,103 @@ def test_gemini_503_retries_with_flash_lite(monkeypatch):
     ]
 
 
+def test_gemini_timeout_retries_with_flash_lite(monkeypatch):
+    requested_urls = []
+    client_timeouts = []
+
+    class Response:
+        status_code = 200
+
+        @staticmethod
+        def json():
+            return {"candidates": [{"content": {"parts": [{"text": "Fallback reply"}]}}]}
+
+    class Client:
+        def __init__(self, timeout):
+            client_timeouts.append(timeout)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, **kwargs):
+            requested_urls.append(url)
+            if len(requested_urls) == 1:
+                raise httpx.ReadTimeout("primary model timed out")
+            return Response()
+
+    monkeypatch.setattr(
+        assistant,
+        "get_settings",
+        lambda: SimpleNamespace(
+            gemini_api_key="test-key",
+            gemini_model="gemini-3.8-flash",
+            llm_timeout_seconds=2,
+        ),
+    )
+    monkeypatch.setattr(assistant.httpx, "AsyncClient", lambda **kwargs: Client(**kwargs))
+
+    assert asyncio.run(assistant.call_gemini_llm("test prompt")) == "Fallback reply"
+    assert requested_urls == [
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.5-flash-lite:generateContent",
+    ]
+    assert client_timeouts == pytest.approx([2 / 3, 2 / 3])
+
+
+def test_gemini_503_retries_through_latest_flash_lite(monkeypatch):
+    requested_urls = []
+
+    class Response:
+        def __init__(self, status_code, body):
+            self.status_code = status_code
+            self.body = body
+
+        def json(self):
+            return self.body
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, **kwargs):
+            requested_urls.append(url)
+            if len(requested_urls) < 3:
+                return Response(503, {"error": {"message": "busy"}})
+            return Response(
+                200,
+                {"candidates": [{"content": {"parts": [{"text": "Latest fallback reply"}]}}]},
+            )
+
+    monkeypatch.setattr(
+        assistant,
+        "get_settings",
+        lambda: SimpleNamespace(
+            gemini_api_key="test-key",
+            gemini_model="gemini-3.8-flash",
+            llm_timeout_seconds=3,
+        ),
+    )
+    monkeypatch.setattr(assistant.httpx, "AsyncClient", lambda **kwargs: Client())
+
+    assert asyncio.run(assistant.call_gemini_llm("test prompt")) == "Latest fallback reply"
+    assert requested_urls == [
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.5-flash-lite:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-flash-lite-latest:generateContent",
+    ]
+
+
 def test_ai_chat_valid_response_with_context():
     sample_ctx = {
         "farms": [{"_id": "f1", "name": "Green Valley", "productName": "Tomato", "quantity": 500}],
@@ -167,8 +264,12 @@ def test_ai_chat_shows_grounded_trucks_when_provider_is_unavailable():
     assert resp.status_code == 200
     data = resp.json()["data"]
     assert data["llmStatus"] == "unavailable"
-    assert "1 available out of 2" in data["answer"]
+    assert "Fleet availability" in data["answer"]
+    assert "1 of 2 trucks available" in data["answer"]
     assert "Demo Truck 01" in data["answer"]
+    assert "20,000 kg capacity" in data["answer"]
+    assert "provider error" not in data["answer"].lower()
+    assert data["llmError"] == "LLM provider error (HTTP 503)."
 
 
 def test_ai_tool_authorization_blocks_unlisted_tool():

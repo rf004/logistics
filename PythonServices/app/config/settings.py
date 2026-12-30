@@ -31,7 +31,7 @@ class Settings(BaseModel):
     # Gemini / LLM
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "25"))
+    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
 
     # AWS S3
     aws_region: str = os.getenv("AWS_REGION", "ap-south-1")

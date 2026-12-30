@@ -35,6 +35,7 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
             [
                 (settings.gemini_model or "gemini-3.8-flash").strip(),
                 "gemini-3.5-flash-lite",
+                "gemini-flash-lite-latest",
             ]
         )
     )
@@ -45,19 +46,26 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
     }
 
     resp = None
-    for model_name in model_names:
+    model_timeout = settings.llm_timeout_seconds / len(model_names)
+    for model_index, model_name in enumerate(model_names):
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model_name}:generateContent"
         )
         try:
-            async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
+            async with httpx.AsyncClient(timeout=model_timeout) as client:
                 resp = await client.post(
                     url,
                     params={"key": api_key},
                     json=payload,
                 )
         except httpx.TimeoutException:
+            if model_index < len(model_names) - 1:
+                logger.warning(
+                    "Gemini model timed out; trying fallback",
+                    extra={"extra_data": {"model": model_name}},
+                )
+                continue
             raise LLMProviderError("LLM provider request timed out.")
         except httpx.HTTPError as exc:
             raise LLMProviderError(f"LLM provider network error: {exc}")
@@ -96,51 +104,141 @@ async def call_gemini_llm(prompt: str, system_instruction: str = SYSTEM_PROMPT) 
         raise LLMProviderError(f"Invalid response from LLM provider: {exc}")
 
 
-def _format_grounded_fallback(context_data: Dict[str, Any]) -> str:
-    """Provide a concise readable answer from retrieved data when Gemini is unavailable."""
+def _format_critical_produce_summary(farms: List[Dict[str, Any]]) -> List[str]:
+    grouped: Dict[str, Dict[str, Any]] = {}
+    total_quantity = 0
+    quantity_records = 0
+
+    for farm in farms:
+        product = str(farm.get("productName") or farm.get("name") or "Unspecified produce").strip()
+        key = product.casefold()
+        summary = grouped.setdefault(
+            key,
+            {"product": product, "batches": 0, "quantity": 0, "urgency": {}},
+        )
+        summary["batches"] += 1
+
+        quantity = farm.get("quantity")
+        if isinstance(quantity, (int, float)):
+            summary["quantity"] += quantity
+            total_quantity += quantity
+            quantity_records += 1
+
+        urgency = str(farm.get("urgencyLevel") or "Unspecified").upper()
+        summary["urgency"][urgency] = summary["urgency"].get(urgency, 0) + 1
+
     lines = [
-        "AI generation is temporarily unavailable. Here is the live logistics data retrieved:"
+        "",
+        "### Critical produce summary",
+        f"**{len(farms)} high/critical batches across {len(grouped)} produce types**",
     ]
+    if quantity_records:
+        quantity_label = "Total" if quantity_records == len(farms) else "Known total"
+        lines.append(f"**{quantity_label} produce quantity: {total_quantity:,} kg**")
+
+    for summary in sorted(grouped.values(), key=lambda item: item["quantity"], reverse=True):
+        batch_label = "batch" if summary["batches"] == 1 else "batches"
+        details = [f"{summary['batches']} {batch_label}"]
+        if summary["quantity"]:
+            details.append(f"{summary['quantity']:,} kg")
+        for urgency in ("CRITICAL", "HIGH"):
+            count = summary["urgency"].get(urgency, 0)
+            if count:
+                details.append(f"{count} {urgency.lower()}")
+        lines.append(f"• **{summary['product']}** — " + " · ".join(details))
+
+    return lines
+
+
+def _format_grounded_fallback(context_data: Dict[str, Any], question: str = "") -> str:
+    """Provide a readable snapshot from retrieved data when Gemini is unavailable."""
+    lines = [
+        "## Live logistics snapshot",
+        "AI summary unavailable; showing the latest data retrieved from your system:",
+    ]
+    normalized_question = question.lower()
+    summarize_critical_produce = (
+        any(term in normalized_question for term in ("summary", "summarize", "overview"))
+        and any(term in normalized_question for term in ("critical", "urgent", "urgency"))
+        and any(term in normalized_question for term in ("produce", "crop", "farm"))
+    )
 
     for tool_name, result in context_data.items():
         if isinstance(result, dict) and "_error" in result:
-            lines.append(f"{tool_name}: {result['_error']}")
+            lines.extend(["", f"Unable to load {tool_name}: {result['_error']}"])
             continue
 
         if not isinstance(result, list):
             continue
 
+        if (
+            tool_name == "get_farms"
+            and summarize_critical_produce
+            and isinstance(context_data.get("get_critical_farms"), list)
+        ):
+            continue
+
         if tool_name == "get_trucks":
             available = [truck for truck in result if truck.get("available") is True]
-            lines.append(f"Trucks: {len(available)} available out of {len(result)}.")
+            lines.extend(
+                [
+                    "",
+                    "### Fleet availability",
+                    f"**{len(available)} of {len(result)} trucks available**",
+                ]
+            )
             for truck in available[:8]:
+                capacity = truck.get("capacity", "unknown")
                 lines.append(
-                    f"- {truck.get('name', 'Unnamed truck')}: "
-                    f"{truck.get('capacity', 'unknown')} kg capacity."
+                    f"• {truck.get('name', 'Unnamed truck')} — "
+                    f"{capacity:,} kg capacity"
+                    if isinstance(capacity, (int, float))
+                    else f"• {truck.get('name', 'Unnamed truck')} — {capacity} kg capacity"
                 )
         elif tool_name in {"get_farms", "get_critical_farms"}:
+            if tool_name == "get_critical_farms" and summarize_critical_produce:
+                lines.extend(_format_critical_produce_summary(result))
+                continue
+
             label = "farms" if tool_name == "get_farms" else "high/critical urgency farms"
-            lines.append(f"{label.capitalize()}: {len(result)}.")
+            lines.extend(["", f"### {label.capitalize()}", f"**{len(result)} records**"])
             for farm in result[:8]:
                 name = farm.get("name") or farm.get("productName") or "Unnamed farm"
                 product = farm.get("productName")
                 quantity = farm.get("quantity")
                 level = farm.get("urgencyLevel")
-                details = [str(value) for value in (product, f"{quantity} kg" if quantity is not None else None, level) if value]
-                lines.append(f"- {name}" + (f" ({', '.join(details)})" if details else ""))
+                details = [
+                    str(value)
+                    for value in (
+                        product,
+                        f"{quantity:,} kg"
+                        if isinstance(quantity, (int, float))
+                        else f"{quantity} kg"
+                        if quantity is not None
+                        else None,
+                        level,
+                    )
+                    if value
+                ]
+                lines.append(f"• {name}" + (f" — {', '.join(details)}" if details else ""))
         elif tool_name == "get_warehouse_capacity":
-            lines.append(f"Warehouses: {len(result)}.")
+            lines.extend(["", "### Warehouse capacity", f"**{len(result)} warehouses**"])
             for warehouse in result[:8]:
+                available_storage = warehouse.get("availableStorage", "unknown")
+                capacity = warehouse.get("capacity", "unknown")
+                if isinstance(available_storage, (int, float)):
+                    available_storage = f"{available_storage:,}"
+                if isinstance(capacity, (int, float)):
+                    capacity = f"{capacity:,}"
                 lines.append(
-                    f"- {warehouse.get('name', 'Unnamed warehouse')}: "
-                    f"{warehouse.get('availableStorage', 'unknown')} kg available "
-                    f"of {warehouse.get('capacity', 'unknown')} kg."
+                    f"• {warehouse.get('name', 'Unnamed warehouse')} — "
+                    f"{available_storage} kg available of {capacity} kg"
                 )
         elif tool_name == "get_transport_plans":
-            lines.append(f"Transport plans: {len(result)}.")
+            lines.extend(["", "### Transport plans", f"**{len(result)} plans**"])
 
         if not result:
-            lines.append(f"{tool_name}: no records found.")
+            lines.extend(["", f"{tool_name}: no records found"])
 
     return "\n".join(lines)
 
@@ -183,7 +281,7 @@ async def answer_logistics_question(
     except LLMProviderError as exc:
         llm_status = "unavailable"
         llm_error = str(exc)
-        answer_text = f"{_format_grounded_fallback(context_data)}\n\nProvider detail: {exc}"
+        answer_text = _format_grounded_fallback(context_data, question)
 
     record = {
         "type": "chat",

@@ -60,7 +60,7 @@ const chat = async (req, res, next) => {
         requestedTools: Array.isArray(requestedTools) ? requestedTools : undefined,
         context,
       },
-      timeoutMs: 45000,
+      timeoutMs: 70000,
     });
 
     res.status(200).json(result);
@@ -84,7 +84,7 @@ const explain = async (req, res, next) => {
         planId: planId || undefined,
         context,
       },
-      timeoutMs: 45000,
+      timeoutMs: 70000,
     });
 
     res.status(200).json(result);
@@ -103,7 +103,7 @@ const generateReport = async (req, res, next) => {
         reportType,
         context,
       },
-      timeoutMs: 45000,
+      timeoutMs: 70000,
     });
 
     res.status(200).json(result);

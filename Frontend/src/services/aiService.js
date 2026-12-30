@@ -5,7 +5,7 @@ export const aiService = {
     const res = await api.post(
       '/api/ai/chat',
       { question, history, requestedTools },
-      { timeout: 45000 }
+      { timeout: 75000 }
     );
     return res.data;
   },
@@ -14,7 +14,7 @@ export const aiService = {
     const res = await api.post(
       '/api/ai/explain',
       { question, planId },
-      { timeout: 45000 }
+      { timeout: 75000 }
     );
     return res.data;
   },
@@ -23,7 +23,7 @@ export const aiService = {
     const res = await api.post(
       '/api/ai/reports',
       { reportType },
-      { timeout: 45000 }
+      { timeout: 75000 }
     );
     return res.data;
   },
